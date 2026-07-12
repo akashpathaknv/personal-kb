@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Personal Knowledge Base</title>
+  <style>
+    :root { --bg:#0f1720; --panel:#182430; --accent:#4aa3ff; --text:#e6edf3; --muted:#8b98a5; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:16px 24px; border-bottom:1px solid #26333f; font-weight:600; }
+    #chat { max-width:820px; margin:0 auto; padding:24px; }
+    .msg { padding:14px 16px; border-radius:10px; margin:12px 0; line-height:1.5; white-space:pre-wrap; }
+    .user { background:#213243; }
+    .bot { background:var(--panel); }
+    .bot.refused { border-left:3px solid #d9822b; }
+    .citations { margin-top:12px; font-size:13px; color:var(--muted); }
+    .citations details { margin:4px 0; }
+    .citations summary { cursor:pointer; color:var(--accent); }
+    .citations .snippet { padding:6px 8px; margin-top:4px; background:#0d141c; border-radius:6px; }
+    form { display:flex; gap:8px; max-width:820px; margin:0 auto; padding:0 24px 24px; }
+    input[type=text] { flex:1; padding:12px 14px; border-radius:10px; border:1px solid #33414d; background:#0d141c; color:var(--text); font-size:15px; }
+    button { padding:12px 18px; border:none; border-radius:10px; background:var(--accent); color:#04121f; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.5; cursor:default; }
+    .hint { color:var(--muted); font-size:13px; text-align:center; padding:0 24px; }
+  </style>
+</head>
+<body>
+  <header>🧠 Personal Knowledge Base</header>
+  <div id="chat"></div>
+  <p class="hint" id="hint">Ask a question about your ingested documents.</p>
+  <form id="form">
+    <input id="q" type="text" placeholder="Ask something…" autocomplete="off" autofocus />
+    <button id="send" type="submit">Ask</button>
+  </form>
+
+  <script>
+    // API base: same origin when served by FastAPI; override for local file use.
+    const API = window.location.protocol.startsWith("http") ? "" : "http://localhost:8000";
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("q");
+    const sendBtn = document.getElementById("send");
+
+    function addMessage(text, cls) {
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.textContent = text;
+      chat.appendChild(div);
+      chat.scrollIntoView({ block: "end" });
+      return div;
+    }
+
+    function renderCitations(container, citations) {
+      if (!citations || !citations.length) return;
+      const wrap = document.createElement("div");
+      wrap.className = "citations";
+      wrap.innerHTML = "<strong>Sources</strong>";
+      citations.forEach((c) => {
+        const d = document.createElement("details");
+        d.innerHTML =
+          `<summary>[${c.marker}] ${c.source} (score ${c.score})</summary>`;
+        container.appendChild(d);
+        wrap.appendChild(d);
+      });
+      container.appendChild(wrap);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const question = input.value.trim();
+      if (!question) return;
+      addMessage(question, "user");
+      input.value = "";
+      sendBtn.disabled = true;
+      const pending = addMessage("…thinking", "bot");
+
+      try {
+        const res = await fetch(API + "/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        const data = await res.json();
+        pending.textContent = data.answer;
+        if (!data.grounded) pending.classList.add("refused");
+        renderCitations(pending, data.citations);
+      } catch (err) {
+        pending.textContent = "Error: " + err.message;
+        pending.classList.add("refused");
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
